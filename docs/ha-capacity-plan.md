@@ -31,6 +31,39 @@ Consequences for the plan:
   threshold of 50 req/s per pod is conservative. E3's baseline step sets it from a
   measurement on the cluster (0.7 x one pod's capacity).
 
+### 1.1 Measured on an 8 GB laptop (Docker Compose)
+
+Environment: Pema's laptop (Kali Linux, 8 GB RAM), the whole portal in Docker Compose,
+one container per service, plus Prometheus, Alertmanager and Grafana. k6 ran in Docker
+on the same laptop. Browsing mix from `e5-steady-load.js` (search, shelters, reports,
+notifications), 45 s per step (`scripts/local-load.sh steps` in pet-portal-app).
+
+| Target req/s | Achieved req/s | Failed | p50 ms | p95 ms | p99 ms |
+|---|---|---|---|---|---|
+| 25 | 24 | 0 % | 10 | 20 | 40 |
+| 50 | 49 | 0 % | 9 | 32 | 66 |
+| 100 | 98 | 0 % | 9 | 80 | 170 |
+| 200 | 196 | 0 % | 9 | 153 | 237 |
+| 400 | 274 | 0 % | 399 | 607 | 679 |
+
+Also measured on the same laptop: the one-winner race with 300 adopters
+(10 accepted, 290 `PET_TAKEN`, 0 pets with two applications, burst 3.4 s), and the
+E10 fault drill (pet's table locked): ServiceHighLatency, ServiceHighErrorRate and
+CorePathAvailabilityBelowTarget fired and were emailed by Alertmanager. Locally every
+alert's `for:` is shortened to 1 minute so a drill fits in a demo.
+
+What this means:
+
+* **One instance of each service on this laptop serves about 200 req/s within the
+  500 ms p95 target.** The knee is between 200 and 400 req/s: at 400 it delivered
+  only 274 req/s and p95 rose to 607 ms, but nothing failed (requests queued, none
+  were dropped).
+* Past the knee the answer is more replicas, not a bigger process: Node runs one
+  event loop per process. That is why the gateway, pet and search run 2 to 4
+  replicas in prod (section 2) and adoption scales out on request rate with KEDA.
+* The cluster figures from E3 replace this section's role for the scaling claim;
+  this table is the single-instance baseline.
+
 ## 2. Pods and replicas
 
 | Service | dev | prod at rest | prod max | Scales on | Why |
