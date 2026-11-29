@@ -16,6 +16,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 START=$(date +%s)
 CALICO_VERSION=v3.33.0
+# Seconds to wait for each step. On a slow connection the nodes are still downloading
+# images when the default runs out; nothing is wrong then, so wait longer:
+#   WAIT=1200 bootstrap/bootstrap.sh --lite
+WAIT=${WAIT:-300}
+export WAIT
 PROD=true; DEV=true; LITE=false
 case "${1:-}" in
   --no-prod) PROD=false ;;
@@ -49,28 +54,58 @@ fi
 
 step "2/7 Calico network plugin (enforces NetworkPolicy)"
 kubectl apply --server-side -f "https://raw.githubusercontent.com/projectcalico/calico/${CALICO_VERSION}/manifests/calico.yaml" >/dev/null
-kubectl -n kube-system rollout status ds/calico-node --timeout=300s
-kubectl wait --for=condition=Ready nodes --all --timeout=300s
+kubectl -n kube-system rollout status ds/calico-node --timeout=${WAIT}s
+kubectl wait --for=condition=Ready nodes --all --timeout=${WAIT}s
 
 step "3/7 Secrets (random, never in Git)"
 bootstrap/secrets.sh
 
 step "4/7 Argo CD"
+# On a re-run, ingress-nginx (installed by Argo CD) already registered its admission
+# webhook, which checks every Ingress, including Argo CD's own. If its pod is not up
+# yet, the API server cannot reach the webhook and rejects the apply. Wait for it.
+if kubectl get validatingwebhookconfigurations -o name 2>/dev/null | grep -q ingress-nginx; then
+  echo "  waiting for ingress-nginx (its webhook checks Argo CD's Ingress)"
+  kubectl -n ingress-nginx wait --for=condition=Available deploy --all --timeout=${WAIT}s
+fi
 kubectl apply --server-side -k bootstrap/argocd >/dev/null
-kubectl -n argocd rollout status deploy/argocd-server deploy/argocd-repo-server --timeout=300s
-kubectl -n argocd rollout status statefulset/argocd-application-controller --timeout=300s
+kubectl -n argocd rollout status deploy/argocd-server deploy/argocd-repo-server --timeout=${WAIT}s
+kubectl -n argocd rollout status statefulset/argocd-application-controller --timeout=${WAIT}s
 if $LITE; then
   # Not used here: Dex (single sign-on), notifications, ApplicationSets. Saves about 150 MB.
   kubectl -n argocd scale deploy argocd-dex-server argocd-notifications-controller argocd-applicationset-controller --replicas=0 >/dev/null
 fi
 kubectl apply -f argocd/projects.yaml
 
+wait_root() { # app-of-apps name timeout-seconds: its sync runs wave by wave, so it only
+  # succeeds once every child app exists and the earlier waves are healthy
+  local app=$1 timeout=$2 t=0 st
+  while true; do
+    st=$(kubectl -n argocd get application "$app" -o jsonpath='{.status.sync.status}/{.status.health.status}/{.status.operationState.phase}' 2>/dev/null || true)
+    printf '\r  %s: %s   ' "$app" "${st:-waiting}"
+    [[ $st == Synced/Healthy/Succeeded ]] && { echo; return 0; }
+    (( t >= timeout )) && { echo; kubectl -n argocd get applications; return 1; }
+    sleep 10; t=$((t + 10))
+  done
+}
+
+wait_count() { # label-selector expected-count timeout-seconds: wait until the apps exist
+  local sel=$1 want=$2 timeout=$3 t=0 n
+  while true; do
+    n=$(kubectl -n argocd get applications -l "$sel" --no-headers 2>/dev/null | wc -l || true)   # a slow API server just means: try again
+    printf '\r  %s/%s applications created' "$n" "$want"
+    (( n >= want )) && { echo; return 0; }
+    (( t >= timeout )) && { echo; return 1; }
+    sleep 5; t=$((t + 5))
+  done
+}
+
 wait_apps() { # label-selector timeout-seconds
   local sel=$1 timeout=$2 t=0
   while true; do
     local total healthy
-    total=$(kubectl -n argocd get applications -l "$sel" --no-headers 2>/dev/null | wc -l)
-    healthy=$(kubectl -n argocd get applications -l "$sel" -o jsonpath='{range .items[*]}{.status.health.status}{"\n"}{end}' | grep -c '^Healthy$' || true)
+    total=$(kubectl -n argocd get applications -l "$sel" --no-headers 2>/dev/null | wc -l || true)
+    healthy=$(kubectl -n argocd get applications -l "$sel" -o jsonpath='{range .items[*]}{.status.health.status}{"\n"}{end}' 2>/dev/null | grep -c '^Healthy$' || true)
     printf '\r  %s/%s healthy' "$healthy" "$total"
     [[ $total -gt 0 && $healthy -eq $total ]] && { echo; return 0; }
     (( t >= timeout )) && { echo; kubectl -n argocd get applications -l "$sel"; return 1; }
@@ -85,14 +120,14 @@ else
   step "5/7 Cluster add-ons: ingress, metrics-server, Prometheus/Grafana, KEDA, Loki, Tempo, Collector, Alloy, etcd registry"
   kubectl apply -f argocd/root-cluster.yaml
 fi
-sleep 20
-wait_apps "pet-portal.bt/layer=addon" 1200
+wait_root root-cluster $(( WAIT * 4 ))
+wait_apps "pet-portal.bt/layer=addon" $(( WAIT * 4 ))
 
 if $DEV; then
   step "6/7 dev environment (auto-sync, sync waves: platform -> 13 services -> gateway + frontend)"
   kubectl apply -f argocd/root-dev.yaml
-  sleep 20
-  wait_apps "pet-portal.bt/environment=dev" 1200
+  wait_count "pet-portal.bt/environment=dev" 16 "$WAIT"
+  wait_apps "pet-portal.bt/environment=dev" $(( WAIT * 4 ))
 else
   step "6/7 dev environment: skipped (--lite)"
 fi
@@ -100,7 +135,7 @@ fi
 if $PROD; then
   step "7/7 prod environment (manual sync = release approval)"
   kubectl apply -f argocd/root-prod.yaml
-  sleep 15
+  wait_count "pet-portal.bt/environment=prod" 16 "$WAIT"   # platform + 15 services
   scripts/sync-prod.sh
 fi
 

@@ -15,8 +15,8 @@ sync_app() {
 wait_healthy() {
   for app in "$@"; do
     printf '  waiting for %s' "$app"
-    for _ in $(seq 1 90); do
-      s=$(kubectl -n $NS get application "$app" -o jsonpath='{.status.sync.status}/{.status.health.status}/{.status.operationState.phase}')
+    for _ in $(seq 1 $(( ${WAIT:-300} * 3 / 10 ))); do   # 90 x 10 s by default; WAIT=1200 on a slow connection
+      s=$(kubectl -n $NS get application "$app" -o jsonpath='{.status.sync.status}/{.status.health.status}/{.status.operationState.phase}' 2>/dev/null || true)   # slow API server: try again
       [[ $s == Synced/Healthy/Succeeded ]] && { echo " ok"; continue 2; }
       [[ $s == */Failed || $s == */Error ]] && { echo " FAILED ($s)"; kubectl -n $NS get application "$app" -o jsonpath='{.status.operationState.message}'; echo; exit 1; }
       printf '.'; sleep 10
