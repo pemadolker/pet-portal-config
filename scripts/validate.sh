@@ -20,6 +20,7 @@ for env in dev prod; do
   done
 done
 for e in cluster dev prod; do helm template "root-$e" argocd/apps -f argocd/apps/values.yaml -f "argocd/apps/values-$e.yaml" > "$OUT/argocd-$e.yaml"; done
+helm template root-cluster-lite argocd/apps -f argocd/apps/values.yaml -f argocd/apps/values-cluster.yaml -f argocd/apps/values-cluster-lite.yaml > "$OUT/argocd-cluster-lite.yaml"
 echo "   $(ls "$OUT" | wc -l) releases rendered"
 
 echo "== kustomize build"

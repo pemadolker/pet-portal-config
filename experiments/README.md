@@ -106,6 +106,12 @@ scripts/sync-prod.sh pet                         # fails: ImagePullBackOff; old 
 git revert --no-edit HEAD && git push
 scripts/sync-prod.sh pet                         # Healthy again
 ```
+On a lite cluster (no dev), show self-heal on an add-on instead; every add-on is
+auto-synced with self-heal too:
+```bash
+kubectl -n kube-system delete deploy metrics-server
+kubectl -n argocd get app metrics-server -w      # OutOfSync, then Synced/Healthy again
+```
 **Pass:** dev restores itself; the bad prod release goes Degraded/Progressing without
 an outage; the revert brings it back to Healthy. **Evidence:** Argo CD history of
 `pet-prod` and `review-dev`.
@@ -152,6 +158,9 @@ plus light traffic (`k6 run -e DURATION=8m experiments/k6/e5-steady-load.js` and
 listing edits in the website). Another person starts a timer and works only from
 Grafana: alert → "3. Service overview" (which service, which route) → "7. Logs and
 traces" (slow or failed trace, the span that waited, the log line with its trace id).
+On a lite cluster there is no Tempo, so work from the alert, the RED dashboard and the
+Loki logs (filter by the slow route; every log line still carries its trace id); do the
+trace step on the full cluster.
 **Pass:** alert fired and root cause named (for `lock`: pet's queries waiting on a lock
 on `pet.pets`; for `shelter`: calls from pet/adoption/signup to shelter failing, circuit
 open) in under 10 minutes. **Evidence:** alert screenshot, trace screenshot, the time.

@@ -1,0 +1,24 @@
+# Lite version of root-cluster.yaml for an 8 GB laptop (bootstrap.sh --lite): the same
+# add-ons without tracing (see argocd/apps/values-cluster-lite.yaml). Same name, so
+# applying root-cluster.yaml later switches to the full list in place.
+# Apply once with:  kubectl apply -n argocd -f argocd/root-cluster-lite.yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root-cluster
+  namespace: argocd
+  finalizers: [resources-finalizer.argocd.argoproj.io]
+spec:
+  project: platform
+  source:
+    repoURL: https://github.com/pemadolker/pet-portal-config.git
+    targetRevision: main
+    path: argocd/apps
+    helm:
+      valueFiles: [values.yaml, values-cluster.yaml, values-cluster-lite.yaml]
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    retry: { limit: 10, backoff: { duration: 10s, factor: 2, maxDuration: 3m } }

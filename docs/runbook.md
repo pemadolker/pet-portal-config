@@ -16,6 +16,27 @@ kubectl -n pet-portal-prod get pods,hpa,scaledobject
 kubectl top pods -n pet-portal-prod
 ```
 
+## Small machines (8 GB of RAM)
+
+```bash
+bootstrap/bootstrap.sh --lite      # prod only, no tracing, Argo CD without unused extras (~5 GB)
+kubectl apply -f argocd/root-cluster.yaml   # later, on a bigger machine: add tracing back in place
+```
+What `--lite` changes is listed in `argocd/apps/values-cluster-lite.yaml`. Every
+experiment runs in lite except the trace part of E10, and E6's self-heal (dev only)
+is shown on an add-on instead (see experiments/README.md).
+
+Before the first run on Linux (Kali, Ubuntu):
+```bash
+# inotify limits: without these, pods fail with "too many open files"
+sudo sysctl fs.inotify.max_user_instances=512 fs.inotify.max_user_watches=524288
+printf 'fs.inotify.max_user_instances=512\nfs.inotify.max_user_watches=524288\n' | sudo tee /etc/sysctl.d/99-kind.conf   # keep after reboot
+# Swap: when RAM runs out, the machine slows down instead of freezing
+sudo fallocate -l 4G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
+```
+Close the browser tabs and editors you do not need while the cluster runs, and pause
+the cluster between sessions (`docker stop pet-portal-...` above): the state is kept.
+
 ## Release
 
 * **dev:** merge to main in pet-portal-app. CI tests, builds, scans and pushes the
