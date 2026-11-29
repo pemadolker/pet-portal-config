@@ -1,4 +1,4 @@
 # dev: one pod, auto-synced by Argo CD. CI writes image.tag here after every build of main.
 image:
-  tag: "a66ae2c"   # CI replaces this with the Git commit hash after each build of main
+  tag: "634d076"   # CI replaces this with the Git commit hash after each build of main
 replicas: 1
