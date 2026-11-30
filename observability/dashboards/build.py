@@ -137,7 +137,7 @@ def var_query(name, label, query, multi=False, include_all=False, ds=PROM, regex
             "current": {}, "sort": 1}
 
 
-NS_VAR = var_query("namespace", "Environment", "label_values(kube_namespace_labels, namespace)", regex="pet-portal-.*")
+NS_VAR = var_query("namespace", "Environment", "label_values(kube_namespace_status_phase, namespace)", regex="pet-portal-.*")
 NS_VAR["current"] = {"text": "pet-portal-prod", "value": "pet-portal-prod"}
 SVC_VAR = var_query("service", "Service", 'label_values(http_requests_total{namespace="$namespace"}, service)', multi=True, include_all=True)
 GREEN, AMBER, RED = "green", "orange", "red"

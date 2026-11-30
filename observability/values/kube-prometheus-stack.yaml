@@ -92,7 +92,7 @@ grafana:
     enabled: false                         # dashboards and data sources are provisioned from Git, so nothing to keep
   resources:
     requests: { cpu: 50m, memory: 192Mi }
-    limits: { memory: 512Mi }        # Grafana 13 needs more than 256Mi at start-up (OOMKilled on the first cluster run)
+    limits: { memory: 768Mi }        # Grafana 13: OOMKilled at 256Mi on the first cluster run, ~490Mi in use after start-up
   ingress:
     enabled: true
     ingressClassName: nginx
