@@ -39,6 +39,10 @@ spec:
           env:
             - { name: MP_MAX_MESSAGES, value: "5000" }
             - { name: MP_DATABASE, value: /data/mailpit.db }
+            # The NetworkPolicy below allows Mailpit no egress, not even DNS. Without this,
+            # every SMTP connection waits on a reverse-DNS lookup of the client before the
+            # greeting, and email-worker times out ("Greeting never received").
+            - { name: MP_SMTP_DISABLE_RDNS, value: "true" }
           ports:
             - { name: smtp, containerPort: 1025 }
             - { name: http, containerPort: 8025 }
